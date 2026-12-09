@@ -1,8 +1,8 @@
 # Cyber Shield Student
 
-Cyber Shield – Student Security App:"
+Cyber Shield – Student Security App:
 
-Features:
+Features :
 
 Password strength checker
 
