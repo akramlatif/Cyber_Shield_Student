@@ -6,7 +6,7 @@ const Team = () => {
   const teamMembersData = [
     { name: 'John Doe', role: 'CEO', image: 'team' },
     { name: 'Jane Smith', role: 'CTO', image: 'team' },
-  ];
+  ] as const;
 
   return (
     <section className="py-16 bg-gray-50">

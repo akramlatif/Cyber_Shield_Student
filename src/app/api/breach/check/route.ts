@@ -18,10 +18,7 @@ interface BreachEntry {
 async function checkEmailBreach(email: string): Promise<BreachEntry[]> {
     const apiKey = process.env.HIBP_API_KEY;
 
-    if (!apiKey) {
-        // Return a simulated "unavailable" response when no API key is configured
-        return [];
-    }
+    if (!apiKey) throw new Error("Unavailable");
 
     const res = await fetch(
         `https://haveibeenpwned.com/api/v3/breachedaccount/${encodeURIComponent(email)}?truncateResponse=false`,
@@ -53,7 +50,7 @@ async function checkPasswordBreach(password: string): Promise<number> {
         signal: AbortSignal.timeout(10000),
     });
 
-    if (!res.ok) throw new Error('Password breach check failed');
+    if (res.status !== 200) throw new Error("Password breach check failed");
 
     const text = await res.text();
     const lines = text.split('\n');
@@ -70,10 +67,10 @@ async function checkPasswordBreach(password: string): Promise<number> {
 
 export async function POST(req: NextRequest) {
     try {
-        const body = await req.json();
+        const body = (await req.json().catch(() => null)) ?? {};
         const checkType = body.type || 'email'; // 'email' or 'password'
 
-        if (checkType === 'password' && body.password) {
+        if (checkType === 'password') {
             const passwordSchema = z.object({ password: z.string().min(1) });
             const parsed = passwordSchema.safeParse(body);
             if (!parsed.success) {
@@ -101,31 +98,28 @@ export async function POST(req: NextRequest) {
             );
         }
 
+        if (!process.env.HIBP_API_KEY?.trim()) {
+            return NextResponse.json({ error: 'Email checks are not configured. No lookup was performed.' }, { status: 503 });
+        }
         const breaches = await checkEmailBreach(parsed.data.email);
-        const apiKeyConfigured = !!process.env.HIBP_API_KEY;
+
 
         return NextResponse.json({
             type: 'email',
-            email: parsed.data.email,
             breached: breaches.length > 0,
             breachCount: breaches.length,
             breaches: breaches.map(b => ({
                 name: b.Name,
                 domain: b.Domain,
                 date: b.BreachDate,
-                description: b.Description,
                 dataClasses: b.DataClasses,
                 affectedAccounts: b.PwnCount,
             })),
-            message: !apiKeyConfigured
-                ? 'Email breach check requires an HIBP API key. Configure HIBP_API_KEY in .env.local to enable this feature.'
-                : breaches.length > 0
-                    ? `Your email was found in ${breaches.length} data breach(es). Review the details and change any reused passwords.`
-                    : 'Great news! Your email was not found in any known data breaches.',
-            apiKeyConfigured,
+            message: breaches.length
+                ? `This email appeared in ${breaches.length} known breach(es).`
+                : 'No matching breaches were reported for this address.',
         });
-    } catch (err) {
-        console.error('[POST /api/breach/check]', err);
-        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    } catch {
+        return NextResponse.json({ error: 'Breach lookup unavailable. Try again later.' }, { status: 503 });
     }
 }

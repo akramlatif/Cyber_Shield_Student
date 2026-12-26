@@ -8,22 +8,28 @@ export default function QuizPage() {
     const [questions, setQuestions] = useState<any[]>([]);
     const [answers, setAnswers] = useState<Record<string, number>>({});
     const [result, setResult] = useState<any>(null);
+    const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         fetch('/api/quiz/questions?limit=5')
             .then(res => res.json())
             .then(data => {
-                setQuestions(data.questions || []);
+                if (!data.questions?.length) throw new Error();
+                setQuestions(data.questions);
                 setLoading(false);
+            }).catch(() => {
+                setLoading(false);
+                setError('No questions available. Reload to try again.');
             });
     }, []);
 
     const submitQuiz = async () => {
         setLoading(true);
-        const answersPayload = Object.keys(answers).map(qId => ({
-            questionId: qId,
-            selectedIndex: answers[qId]
+        setError('');
+        const answersPayload = questions.map(q => ({
+            questionId: q._id,
+            selectedIndex: answers[q._id],
         }));
 
         try {
@@ -33,21 +39,23 @@ export default function QuizPage() {
                 body: JSON.stringify({ answers: answersPayload }),
             });
             const data = await res.json();
+            if (!res.ok) throw new Error();
             setResult(data);
-        } catch (err) {
-            console.error(err);
+        } catch {
+            setError('Could not grade your answers. Please try again.');
         }
         setLoading(false);
     };
 
     return (
         <div className="min-h-screen bg-gray-50 flex flex-col items-center py-16 px-4">
-            <div className="w-full max-w-3xl bg-white p-8 rounded-lg shadow-md">
+            <div className="w-full max-w-3xl bg-white text-gray-900 p-8 rounded-lg shadow-md">
                 <Link href="/" className="text-teal-600 hover:underline mb-6 inline-block">
                     &larr; Back to Home
                 </Link>
                 <h1 className="text-3xl font-bold text-gray-900 mb-8">Security Quiz</h1>
 
+                {error && <p role="alert" className="text-red-700">{error}</p>}
                 {loading && !result && <p>Loading quiz...</p>}
 
                 {!loading && !result && questions.length > 0 && (
@@ -72,8 +80,8 @@ export default function QuizPage() {
                                 </div>
                             </div>
                         ))}
-                        <Button onClick={submitQuiz} className="w-full py-4 text-lg">
-                            Submit Answers
+                        <Button disabled={loading || Object.keys(answers).length !== questions.length} onClick={submitQuiz} className="w-full py-4 text-lg">
+                            Submit Answers ({Object.keys(answers).length}/{questions.length})
                         </Button>
                     </div>
                 )}

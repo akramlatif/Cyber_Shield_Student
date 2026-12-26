@@ -1,30 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import { checkPassword } from '@/lib/strength';
 import Link from 'next/link';
 import Button from '@/components/ui/Button';
 
 export default function PasswordPage() {
     const [password, setPassword] = useState('');
-    const [result, setResult] = useState<any>(null);
-    const [loading, setLoading] = useState(false);
-
-    const checkPassword = async () => {
-        if (!password) return;
-        setLoading(true);
-        try {
-            const res = await fetch('/api/password/check', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ password }),
-            });
-            const data = await res.json();
-            setResult(data);
-        } catch (err) {
-            console.error(err);
-        }
-        setLoading(false);
-    };
+    const [result, setResult] = useState<ReturnType<typeof checkPassword> | null>(null);
 
     return (
         <div className="min-h-screen bg-gray-50 flex flex-col items-center py-16 px-4">
@@ -35,18 +18,18 @@ export default function PasswordPage() {
                 <h1 className="text-3xl font-bold text-gray-900 mb-6">Password Strength Checker</h1>
 
                 <div className="mb-6">
-                    <label className="block text-gray-700 font-semibold mb-2">Enter a password to test</label>
+                    <label htmlFor="strength-input" className="block text-gray-700 font-semibold mb-2">Enter a password to test</label>
                     <input
-                        type="text"
+                        type="password" autoComplete="new-password" id="strength-input"
                         value={password}
-                        onChange={(e) => setPassword(e.target.value)}
+                        onChange={(e) => { setPassword(e.target.value); setResult(null); }}
                         className="w-full border border-gray-300 rounded p-3 text-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
-                        placeholder="e.g. hunter2"
+                        placeholder="Checked only on this device"
                     />
                 </div>
 
-                <Button onClick={checkPassword} className="w-full py-3 mb-8">
-                    {loading ? 'Checking...' : 'Check Strength'}
+                <Button disabled={!password} onClick={() => setResult(checkPassword(password))} className="w-full py-3 mb-8">
+                    Check Strength
                 </Button>
 
                 {result && (
@@ -54,7 +37,7 @@ export default function PasswordPage() {
                         <h2 className="text-2xl font-bold mb-2" style={{ color: result.color }}>
                             Strength: {result.label} ({result.score}/4)
                         </h2>
-                        <p className="text-gray-600 mb-4">Entropy: {result.entropy} bits</p>
+                        <p className="text-gray-600 mb-4">Estimated strength based on length and patterns. This check stays on your device.</p>
 
                         {result.suggestions && result.suggestions.length > 0 && (
                             <div>

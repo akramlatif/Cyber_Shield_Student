@@ -16,35 +16,18 @@ Quiz system
 
 ## Getting Started
 
-First, install the dependencies:
+Use Node.js 24, run `npm ci`, then `npm run dev`. Visit http://localhost:3000.
+Run `npm test` for offline regression tests and `npm run build` for production.
 
-```bash
-npm install
-# or
-pnpm install
-# or
-yarn install
-```
+Password strength scoring runs locally in the browser. The password breach
+form uses the range API from a secure browser context. It sends a five-character
+hash prefix to Pwned Passwords. Email checks send the address to Have I Been
+Pwned through the server and require HIBP_API_KEY.
 
-Then, run the development server:
-
-```bash
-npm run dev
-# or
-pnpm dev
-# or
-yarn dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-## Screenshots
-
-Homepage and password checker view captured from the running app:
-
-![Cyber Shield homepage](public/screenshots/home.png)
-
-![Password strength checker](public/screenshots/password.png)
+Configure MONGODB_URI and JWT_SECRET in .env.local for account features.
+Without a database the quiz uses the bundled practice set. Anonymous answers
+are graded without storing a shared attempt. Authenticated API clients can
+send a bearer token to save attempts for database-backed questions.
 
 ## Tech Stack
 

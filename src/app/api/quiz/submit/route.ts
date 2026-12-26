@@ -3,23 +3,24 @@ import { z } from 'zod';
 import connectDB from '@/lib/db';
 import Quiz from '@/lib/models/Quiz';
 import QuizAttempt from '@/lib/models/QuizAttempt';
-import { withAuth, AuthenticatedRequest } from '@/lib/middleware/auth';
+import { verifyToken } from '@/lib/jwt';
+import { grade, practice } from '@/lib/quiz';
 import mongoose from 'mongoose';
 
 const submitSchema = z.object({
     answers: z
         .array(
             z.object({
-                questionId: z.string().min(1),
+                questionId: z.string().regex(/^(?:[a-f0-9]{24}|practice-[0-9]+)$/),
                 selectedIndex: z.number().int().min(0),
             })
         )
-        .min(1, 'At least one answer is required'),
+        .min(1).max(20),
 });
 
 export const POST = async (req: Request) => {
     try {
-        const body = await req.json();
+        const body = await req.json().catch(() => null);
 
         const parsed = submitSchema.safeParse(body);
         if (!parsed.success) {
@@ -29,61 +30,32 @@ export const POST = async (req: Request) => {
             );
         }
 
-        await connectDB();
-
         const { answers } = parsed.data;
-        const questionIds = answers.map(a => new mongoose.Types.ObjectId(a.questionId));
-
-        // Fetch actual questions (with correct answers) from DB
-        const questions = await Quiz.find({ _id: { $in: questionIds } });
-
-        if (questions.length === 0) {
-            return NextResponse.json({ error: 'No valid questions found' }, { status: 404 });
+        const local = answers.every(a => a.questionId.startsWith('practice-'));
+        if (!local && answers.some(a => a.questionId.startsWith('practice-'))) {
+            return NextResponse.json({ error: 'Mixed question sets' }, { status: 400 });
         }
-
-        // Map for quick lookup
-        const questionMap = new Map(questions.map(q => [q._id.toString(), q]));
-
-        let score = 0;
-        const gradedAnswers = answers.map(a => {
-            const question = questionMap.get(a.questionId);
-            if (!question) return { questionId: a.questionId, selectedIndex: a.selectedIndex, isCorrect: false };
-
-            const isCorrect = a.selectedIndex === question.correctIndex;
-            if (isCorrect) score++;
-
-            return {
-                questionId: a.questionId,
-                selectedIndex: a.selectedIndex,
-                isCorrect,
-                correctIndex: question.correctIndex,
-                explanation: question.explanation,
-            };
+        let userId: string | undefined;
+        const authorization = req.headers.get('authorization');
+        if (authorization) {
+            try {
+                if (!authorization.startsWith('Bearer ')) throw new Error();
+                userId = verifyToken(authorization.slice(7)).userId;
+                if (!mongoose.isObjectIdOrHexString(userId)) throw new Error();
+            } catch {
+                return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
+            }
+        }
+        if (!local) await connectDB();
+        const questions = local ? practice : await Quiz.find({
+            _id: { $in: answers.map(a => a.questionId) },
         });
-
-        const total = gradedAnswers.length;
-        const percentage = Math.round((score / total) * 100);
-
-        // Save attempt using a dummy user ID since we removed withAuth for frontend testing
-        await QuizAttempt.create({
-            userId: new mongoose.Types.ObjectId('000000000000000000000000'),
-            score,
-            total,
-            percentage,
-            answers: gradedAnswers.map(a => ({
-                questionId: a.questionId,
-                selectedIndex: a.selectedIndex,
-                isCorrect: a.isCorrect,
-            })),
-        });
-
-        return NextResponse.json({
-            score,
-            total,
-            percentage,
-            grade: percentage >= 90 ? 'A' : percentage >= 80 ? 'B' : percentage >= 70 ? 'C' : percentage >= 60 ? 'D' : 'F',
-            answers: gradedAnswers,
-        });
+        const result = grade(answers, questions);
+        if (!result) return NextResponse.json({ error: 'Invalid quiz answers' }, { status: 400 });
+        if (userId && !local) {
+            await QuizAttempt.create({ ...result, userId });
+        }
+        return NextResponse.json({ ...result, saved: Boolean(userId && !local) });
     } catch (err) {
         console.error('[POST /api/quiz/submit]', err);
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
